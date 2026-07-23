@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ライツアウト パズル</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center p-4">
+<h1 class="text-2xl font-bold text-center mb-1">ライツアウト パズル</h1>
+<p class="text-gray-400 text-center text-sm mb-4">全てのライトを消すとクリア！</p>
+
+<div class="flex gap-4 mb-3 text-sm">
+  <span>手数: <span id="moves" class="text-yellow-400 font-bold">0</span></span>
+  <span>グリッド:
+    <select id="gridSize" class="bg-gray-700 rounded px-1" aria-label="グリッドサイズ">
+      <option value="3">3×3</option>
+      <option value="4">4×4</option>
+      <option value="5" selected>5×5</option>
+    </select>
+  </span>
+  <span>難度:
+    <select id="difficulty" class="bg-gray-700 rounded px-1" aria-label="難易度">
+      <option value="easy">易</option>
+      <option value="normal" selected>普通</option>
+      <option value="hard">難</option>
+    </select>
+  </span>
+</div>
+
+<div id="grid" class="mb-5 inline-grid gap-1"></div>
+
+<div class="text-center mb-3" id="winMsg" style="display:none">
+  <div class="text-2xl text-yellow-400 font-bold">🎉 クリア！</div>
+  <div class="text-sm text-gray-400" id="winDetail"></div>
+</div>
+
+<div class="flex gap-3">
+  <button id="newBtn" class="bg-yellow-500 hover:bg-yellow-400 text-black font-bold px-5 py-2 rounded-lg" aria-label="新しいゲーム">新しいゲーム</button>
+  <button id="hintBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm" aria-label="ヒント">ヒント</button>
+</div>
+
+<script>
+let N = 5, state = [], moves = 0;
+
+function getN() { return parseInt(document.getElementById('gridSize').value); }
+
+function initGrid() {
+  N = getN();
+  state = Array.from({length:N}, () => new Array(N).fill(0));
+  moves = 0;
+  document.getElementById('moves').textContent = 0;
+  document.getElementById('winMsg').style.display = 'none';
+  renderGrid();
+  randomize();
+}
+
+function toggle(r, c) {
+  [[0,0],[0,1],[0,-1],[1,0],[-1,0]].forEach(([dr,dc]) => {
+    const nr = r+dr, nc = c+dc;
+    if (nr>=0&&nr<N&&nc>=0&&nc<N) state[nr][nc] ^= 1;
+  });
+}
+
+function randomize() {
+  const diff = document.getElementById('difficulty').value;
+  const steps = diff==='easy' ? N*2 : diff==='normal' ? N*4 : N*6;
+  for (let i = 0; i < steps; i++) {
+    const r = Math.floor(Math.random()*N), c = Math.floor(Math.random()*N);
+    toggle(r, c);
+  }
+  // ensure not all off
+  if (state.flat().every(v=>v===0)) toggle(0,0);
+  renderGrid();
+}
+
+function renderGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  grid.style.gridTemplateColumns = `repeat(${N}, 1fr)`;
+  const cellSize = Math.min(56, Math.floor(320/N));
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const btn = document.createElement('button');
+      btn.style.width = cellSize + 'px';
+      btn.style.height = cellSize + 'px';
+      btn.className = `rounded-lg transition-colors duration-150 border-2 border-gray-700 ${state[r][c] ? 'bg-yellow-400' : 'bg-gray-800'}`;
+      btn.setAttribute('aria-label', `セル ${r+1}行${c+1}列`);
+      btn.addEventListener('click', () => {
+        toggle(r, c);
+        moves++;
+        document.getElementById('moves').textContent = moves;
+        renderGrid();
+        checkWin();
+      });
+      grid.appendChild(btn);
+    }
+  }
+}
+
+function checkWin() {
+  if (state.flat().every(v=>v===0)) {
+    document.getElementById('winMsg').style.display = 'block';
+    document.getElementById('winDetail').textContent = moves + '手でクリア！';
+  }
+}
+
+// Gaussian elimination over GF(2) for hint
+function getHint() {
+  const n2 = N*N;
+  // Build adjacency matrix
+  const A = [];
+  for (let i = 0; i < n2; i++) {
+    const row = new Array(n2+1).fill(0);
+    const r = Math.floor(i/N), c = i%N;
+    [[0,0],[0,1],[0,-1],[1,0],[-1,0]].forEach(([dr,dc]) => {
+      const nr=r+dr, nc=c+dc;
+      if (nr>=0&&nr<N&&nc>=0&&nc<N) row[nr*N+nc] = 1;
+    });
+    row[n2] = state[r][c];
+    A.push(row);
+  }
+  // Gaussian elimination GF(2)
+  let pivot = 0;
+  for (let col = 0; col < n2 && pivot < n2; col++) {
+    let found = -1;
+    for (let row = pivot; row < n2; row++) { if (A[row][col]) { found=row; break; } }
+    if (found < 0) continue;
+    [A[pivot], A[found]] = [A[found], A[pivot]];
+    for (let row = 0; row < n2; row++) {
+      if (row !== pivot && A[row][col]) {
+        for (let j = 0; j <= n2; j++) A[row][j] ^= A[pivot][j];
+      }
+    }
+    pivot++;
+  }
+  const sol = new Array(n2).fill(0);
+  for (let i = n2-1; i >= 0; i--) {
+    let pivotCol = -1;
+    for (let j = 0; j < n2; j++) { if (A[i][j]) { pivotCol=j; break; } }
+    if (pivotCol < 0) continue;
+    sol[pivotCol] = A[i][n2];
+  }
+  // Show first suggested click
+  const idx = sol.findIndex(v=>v===1);
+  if (idx < 0) return;
+  const hr = Math.floor(idx/N), hc = idx%N;
+  // Flash the hint cell
+  const cells = document.getElementById('grid').children;
+  const hintCell = cells[hr*N+hc];
+  hintCell.classList.add('ring-4','ring-white');
+  setTimeout(() => hintCell.classList.remove('ring-4','ring-white'), 1500);
+}
+
+document.getElementById('newBtn').addEventListener('click', initGrid);
+document.getElementById('hintBtn').addEventListener('click', getHint);
+document.getElementById('gridSize').addEventListener('change', initGrid);
+document.getElementById('difficulty').addEventListener('change', initGrid);
+
+initGrid();
+</script>
+</body>
+</html>
